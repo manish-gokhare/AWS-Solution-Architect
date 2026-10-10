@@ -290,3 +290,113 @@ Must strictly restrict ingress to traffic originating from the load balancer.
 * ❌ *Incorrect*: Open port 80 to `0.0.0.0/0` on EC2 and rely solely on network routing.
 * ❌ *Incorrect*: Use an Elastic IP on the ALB (standard ALBs do not support assigning Elastic IPs directly).
 * **Correct**: Set the source of the EC2 instance's inbound security group rule to the **Security Group ID of the Load Balancer**.
+
+
+## 11. Overview of AWS Load Balancer Types
+
+AWS provides four distinct types of Elastic Load Balancers, each operating at a specific layer of the network model to serve different architectural needs:
+
+```
+┌────────────────────────────────────────────────────────────────────────┐
+│                        Elastic Load Balancers                          │
+└───────────────────────────────────┬────────────────────────────────────┘
+                                    │
+    ┌──────────────────────┬────────┴─────────────┬──────────────────────┐
+    ▼                      ▼                      ▼                      ▼
+Application (ALB)      Network (NLB)          Gateway (GWLB)         Classic (CLB)
+ Layer 7               Layer 4                Layer 3                Layer 4 & 7
+ HTTP, HTTPS,          TCP, UDP,              GENEVE / IP            HTTP, HTTPS,
+ HTTP/2, gRPC, WS      TLS                    Traffic Inspection     TCP, SSL (Legacy)
+
+```
+
+1. **Application Load Balancer (ALB) — Layer 7**:
+* The most popular and versatile load balancer for web applications and APIs.
+* Operates at the **Application Layer (Layer 7)**.
+* Understands and parses application-level data such as HTTP/HTTPS headers, URLs, cookies, and query strings.
+* **Supported Protocols**: HTTP, HTTPS, WebSocket, HTTP/2, and gRPC.
+
+
+2. **Network Load Balancer (NLB) — Layer 4**:
+* Designed for ultra-high throughput and ultra-low latency.
+* Operates at the **Transport Layer (Layer 4)**.
+* Does not inspect application payloads or HTTP headers, allowing it to route raw network packets at wire speed.
+* **Supported Protocols**: TCP, UDP, and TLS (Transport Layer Security over TCP).
+
+
+3. **Gateway Load Balancer (GWLB) — Layer 3**:
+* Purpose-built for deploying, scaling, and managing fleets of third-party network security appliances (firewalls, intrusion detection/prevention systems, deep packet inspection).
+* Operates at the **Network / IP Layer (Layer 3)**.
+* Unlike ALB and NLB, **GWLB does not serve user application traffic directly**; it transparently routes and intercepts packets for security inspection and monitoring.
+
+
+4. **Classic Load Balancer (CLB) — Legacy (Layer 4 & 7)**:
+* The previous-generation load balancer spanning both Layer 4 (TCP/SSL) and Layer 7 (HTTP/HTTPS).
+* **Status**: Legacy. AWS strongly advises against using CLB for new workloads, recommending ALB or NLB instead.
+
+
+
+---
+
+## 12. Mapping Load Balancers to the OSI Network Model
+
+To choose the right load balancer and succeed in architectural exam questions, understand how each ELB aligns with the **7-Layer OSI (Open Systems Interconnection) Model**:
+
+```
+ ┌───┬─────────────────────┬────────────────────────────┬────────────────────────┐
+ │ # │ OSI Layer           │ Protocol Examples          │ AWS Load Balancer      │
+ ├───┼─────────────────────┼────────────────────────────┼────────────────────────┤
+ │ 7 │ Application Layer   │ HTTP, HTTPS, HTTP/2, gRPC  │ Application LB (ALB)   │
+ │ 6 │ Presentation Layer  │ TLS / SSL, Encoding        │ (ALB / NLB TLS)        │
+ │ 5 │ Session Layer       │ RPC, Sockets               │ —                      │
+ │ 4 │ Transport Layer     │ TCP, UDP                   │ Network LB (NLB)       │
+ │ 3 │ Network Layer       │ IP (IPv4, IPv6), GENEVE    │ Gateway LB (GWLB)      │
+ │ 2 │ Data Link Layer     │ Ethernet, MAC Addresses    │ —                      │
+ │ 1 │ Physical Layer      │ Fiber, Copper Cables, Air  │ —                      │
+ └───┴─────────────────────┴────────────────────────────┴────────────────────────┘
+ *Classic Load Balancer (CLB) operates across both Layer 4 and Layer 7 (Legacy).
+
+```
+
+### Layer-by-Layer Breakdown:
+
+* **Layer 3 — Network Layer (IP Layer)**:
+* **Role**: Handles routing and addressing—determines how packets travel across network boundaries.
+* **ELB Fit**: **Gateway Load Balancer (GWLB)** operates at Layer 3 to intercept IP packets and route them through virtual inspection appliances using the GENEVE protocol.
+
+
+* **Layer 4 — Transport Layer (TCP / UDP)**:
+* **Role**: Responsible for end-to-end communication and packet delivery between source and destination:
+* **TCP (Transmission Control Protocol)**: Connection-oriented, provides reliability, handshakes, and packet retransmission checks.
+* **UDP (User Datagram Protocol)**: Connectionless ("send-and-forget"), lightweight, optimized for speed and real-time streaming.
+* **TLS**: Provides cryptographic security on top of the transport layer.
+
+
+* **ELB Fit**: **Network Load Balancer (NLB)** operates at Layer 4, handling raw TCP/UDP streams without reading application-layer content.
+
+
+* **Layer 7 — Application Layer**:
+* **Role**: Interacts directly with software applications, formatting and presenting user-facing requests and responses (HTTP methods, URL paths, cookies, status codes).
+* **ELB Fit**: **Application Load Balancer (ALB)** operates at Layer 7, inspecting full HTTP requests to execute intelligent content-based routing.
+
+
+
+---
+
+## 13. Practical Architectural Comparison: When to Choose What
+
+* **Choose ALB when**:
+* Routing HTTP/HTTPS, microservices, REST APIs, or containerized applications.
+* Routing decisions depend on request paths (e.g., `/api`), host headers (e.g., `app.domain.com`), or query parameters.
+* You need integration with AWS WAF, AWS Cognito authentication, or direct invocation of AWS Lambda functions.
+
+
+* **Choose NLB when**:
+* Workloads require **ultra-low, sub-millisecond latency** or handle extreme request surges (tens of millions of requests per second).
+* Applications use non-HTTP protocols (raw TCP, UDP, gaming servers, IoT MQTT brokers).
+* Clients require **Static IP addresses** or **Elastic IPs** per Availability Zone for strict firewall allowlisting.
+* Exposing backend services privately via AWS VPC PrivateLink.
+
+
+* **Choose GWLB when**:
+* You need to route all ingress/egress VPC traffic transparently through a pool of inline third-party network firewalls (e.g., Palo Alto, Fortinet, Check Point) or IDS/IPS appliances without complex network redesigns.
