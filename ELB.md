@@ -1,0 +1,81 @@
+# Study Notes: Introduction to Load Balancing & Auto Scaling
+
+*Reference: Course Slides 214–219 & Lecture Transcript*
+
+---
+
+## 1. Context: Moving to AWS Solutions Architecture
+
+* As architectures transition from single-server setups to resilient production systems, multiple AWS services work together to deliver robust, enterprise-grade workloads.
+* In typical multi-tier architectures:
+* **Compute Tier**: Web and application servers run on Amazon EC2 instances across multiple Availability Zones.
+* **Elastic Load Balancer (ELB)**: Sits in front of the compute tier to distribute incoming client traffic evenly across healthy backend instances.
+* **Auto Scaling Group (ASG)**: Manages and scales the compute fleet dynamically according to workload demands and health conditions.
+
+
+
+---
+
+## 2. Core Architectural Pillars
+
+### A. High Availability (HA)
+
+* **Definition**: The ability of a system to remain continuously operational and responsive despite component failures (e.g., hardware faults, instance crashes) or unexpected traffic surges.
+* **AWS Implementation**:
+* In the AWS Cloud, High Availability is achieved primarily by deploying workloads across **multiple Availability Zones (Multi-AZ)** within a region.
+* Even if an entire Availability Zone experiences a failure or maintenance outage, the application continues running seamlessly from healthy instances in redundant AZs.
+
+
+
+### B. Scalability
+
+* **Definition**: The capacity of a system to adjust compute and throughput resources up or down to match real-time application demand.
+* **Primary Objective**: Accommodates traffic peaks without service degradation while scaling in during low-usage windows to **optimize cost**.
+
+---
+
+## 3. High Availability Architecture: ELB + Multi-AZ
+
+```
+                         [ Internet / Clients ]
+                                    │
+                                    ▼
+                      [ Elastic Load Balancer (ELB) ]
+                                    │
+               ┌────────────────────┴────────────────────┐
+               │                                         │
+        [ AZ 1 Subnet ]                           [ AZ 2 Subnet ]
+      ┌─────────────────┐                       ┌─────────────────┐
+      │  EC2 (Active)   │                       │  EC2 (Active)   │
+      │  EC2 (Fails ✗)  │                       │  EC2 (Active)   │
+      └─────────────────┘                       └─────────────────┘
+         (Auto Scaling Group spans both Availability Zones)
+
+```
+
+* **Health Check Routing**: If an individual instance fails, the ELB detects it and automatically stops routing traffic to that instance.
+* **Zonal Resiliency**: If an entire Availability Zone fails, ELB redirects all incoming requests to the surviving AZ.
+* **Capacity Management**: The Auto Scaling Group detects unhealthy instances and provisions replacements in healthy AZs.
+
+---
+
+## 4. Scaling Strategies: Vertical vs. Horizontal
+
+| Attribute | Vertical Scaling (Scale Up / Down) | Horizontal Scaling (Scale Out / In) |
+| --- | --- | --- |
+| **Mechanism** | Change the instance hardware type/size (e.g., resizing from `m5.large` [2 vCPU, 8 GB RAM] to `m5.24xlarge` [96 vCPU, 384 GB RAM]). | Add or remove instances of the same size to/from a fleet. |
+| **Terminology** | **Scale Up** (increase size) / **Scale Down** (decrease size) | **Scale Out** (add servers) / **Scale In** (remove servers) |
+| **Process** | Requires stopping the instance, changing the instance type, and starting it again. | Seamless; new instances launch and register behind the load balancer without downtime. |
+| **Limitations** | **Hardware ceilings**: Bound by the maximum instance size offered by the cloud provider. Introduces downtime during resizing. | Virtually unlimited scaling capacity; distributed across multiple AZs. |
+| **Best Suited For** | **Non-distributed / Stateful workloads**: Traditional relational databases (e.g., self-managed databases on EC2) where clustering is complex. | **Distributed / Stateless workloads**: Web applications, REST APIs, microservices, container workloads, and big data processing. |
+
+---
+
+## 5. Architectural Synergy: ELB + ASG
+
+* **High Availability and Scalability go hand-in-hand**:
+* **ELB** handles traffic distribution and failure isolation.
+* **ASG** handles automated instance lifecycle management and dynamic capacity scaling.
+
+
+* Together, they form the standard foundational architecture for resilient, cost-effective web tiers in AWS.
