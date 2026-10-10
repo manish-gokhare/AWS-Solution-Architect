@@ -79,3 +79,117 @@
 
 
 * Together, they form the standard foundational architecture for resilient, cost-effective web tiers in AWS.
+
+## 6. Supported Target Types
+
+An Elastic Load Balancer does not only route traffic to EC2 instances; it supports four primary backend target types:
+
+* **Amazon EC2 Instances**: Standard virtual machines running web or application servers across multiple Availability Zones.
+* **Containers (Amazon ECS & EKS)**: Microservices and containerized workloads running in managed container services (with native dynamic host-port mapping support).
+* **IP Addresses (Private IPs)**:
+* Targets within the VPC (e.g., specific secondary ENIs).
+* **On-Premises Servers (Hybrid Cloud)**: Enables hybrid architectures where an ELB in AWS distributes traffic to on-premises servers via private IP addresses over **AWS Site-to-Site VPN** or **AWS Direct Connect (DX)**.
+
+
+* **AWS Lambda Functions**: Serverless HTTP/HTTPS request handling, triggering serverless code directly on incoming requests without provisioning compute servers.
+
+---
+
+## 7. Common Features of the Elastic Load Balancer Family
+
+Regardless of the specific ELB type, the load balancer family shares foundational operational capabilities:
+
+* **Regional Scope & High Availability**:
+* ELB is a regional managed service.
+* It automatically scales its underlying infrastructure and distributes load across multiple Availability Zones (Multi-AZ) to protect against data center-level outages.
+
+
+* **Single DNS Entry Point**:
+* AWS does not provide fixed static IPs for standard ALBs; instead, AWS provides a fully qualified domain name (FQDN) (e.g., `app-elb-123456789.us-east-1.elb.amazonaws.com`).
+* AWS manages scaling and rotates the underlying IP addresses behind this DNS name transparently.
+
+
+* **Dual-Stack Networking**:
+* Supports both **IPv4** and **IPv6** traffic simultaneously under the same DNS hostname.
+
+
+* **Wide Protocol Coverage**:
+* Supports Layer 7 and Layer 4 protocols: HTTP, HTTPS, HTTP/2, WebSocket, gRPC, TCP, UDP, and TLS (supported protocols vary by specific ELB type).
+
+
+* **Automated Health Checks**:
+* Continuously probes registered targets on specified paths and ports (e.g., HTTP GET `/health` on port 80).
+* Automatically isolates degraded or failed targets: stops sending requests to unhealthy targets and resumes traffic delivery only when they pass consecutive health probes.
+
+
+
+---
+
+## 8. SSL/TLS Termination (Offloading)
+
+### Understanding SSL/TLS
+
+* **HTTPS** is HTTP secured by **TLS (Transport Layer Security)**, providing encryption in transit, data integrity, and server authentication.
+* Establishing encrypted sessions requires an SSL/TLS X.509 certificate.
+
+### How SSL/TLS Termination Works on ELB
+
+* Rather than requiring each backend EC2 instance or container to install certificates and handle cryptographic handshakes, the certificate is bound directly to the **ELB Listener**.
+* **Two-Step Connection Model**:
+1. **Client to ELB**: A secure, encrypted TLS connection is negotiated and terminated at the load balancer.
+2. **ELB to Backend Targets**: ELB establishes a separate connection to downstream application servers over the internal private VPC network (either plain HTTP or re-encrypted).
+
+
+* **Key Benefit**: Offloads CPU-intensive cryptographic handshakes and encryption operations from backend application servers, freeing resources for business logic.
+
+---
+
+## 9. Key AWS Service Integrations
+
+ELB serves as a central traffic hub in cloud architectures and integrates natively with core AWS services:
+
+```
+                           [ Amazon Route 53 ]
+                                    │ (Alias Record: yourdomain.com -> ELB DNS)
+                                    ▼
+[ Clients ] ──► [ AWS WAF ] ──► [ ELB ] ◄──► [ AWS Certificate Manager (ACM) ]
+                                    │         (Free SSL/TLS Certificates)
+                 ┌──────────────────┼──────────────────┐
+                 ▼                  ▼                  ▼
+          [ Amazon EC2 ]     [ Amazon ECS ]     [ AWS Lambda ]
+          (Managed by ASG)   (Containers)       (Serverless)
+                 │
+                 ▼
+       [ Amazon CloudWatch ]
+     (Metrics & Access Logs)
+
+```
+
+1. **Auto Scaling Groups (ASG)**:
+* Dynamically attaches newly provisioned instances to ELB target groups during scale-out.
+* Gracefully drains and deregisters instances during scale-in without dropping in-flight user requests.
+
+
+2. **Amazon Route 53 (DNS)**:
+* Maps friendly custom domains (e.g., `api.example.com` or root apex `example.com`) directly to the ELB using **Route 53 Alias records** (at no query cost and with automatic IP update tracking).
+
+
+3. **AWS Certificate Manager (ACM)**:
+* Provisions, deploys, and automatically renews public SSL/TLS certificates attached directly to ELB HTTPS/TLS listeners.
+
+
+4. **Amazon ECS (Elastic Container Service)**:
+* Natively integrates with container tasks, allowing multiple tasks running on a single container instance to be registered using dynamic ephemeral ports.
+
+
+5. **Amazon CloudWatch**:
+* Collects real-time operational telemetry: active connection counts, request volume, target response times, healthy/unhealthy host counts, and HTTP error code breakdowns (`HTTPCode_ELB_5XX`, `HTTPCode_Target_4XX`).
+* Supports exporting detailed connection and access logs to Amazon S3 for compliance and audit analysis.
+
+
+6. **AWS WAF (Web Application Firewall)**:
+* Inspects incoming web traffic at Layer 7 directly on the load balancer to block malicious requests (e.g., SQL Injection, Cross-Site Scripting, DDoS request floods) before reaching application targets.
+
+
+7. **AWS Global Accelerator & CloudFront**:
+* Can front ELBs globally, using the AWS global edge network to accelerate traffic ingest and provide Anycast static IP addresses for multi-region failover.
