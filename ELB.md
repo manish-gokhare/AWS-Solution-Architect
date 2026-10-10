@@ -193,3 +193,100 @@ ELB serves as a central traffic hub in cloud architectures and integrates native
 
 7. **AWS Global Accelerator & CloudFront**:
 * Can front ELBs globally, using the AWS global edge network to accelerate traffic ingest and provide Anycast static IP addresses for multi-region failover.
+
+## 10. Security Group Architecture for Load Balancers & Backend Instances
+
+Configuring Security Groups for an Elastic Load Balancer (such as an Application Load Balancer) and its downstream compute fleet is a fundamental pattern for both production architectures and the AWS Certified Solutions Architect exam.
+
+---
+
+### A. The Challenge: Dynamic Load Balancer IP Addresses
+
+* An Application Load Balancer (ALB) scales automatically based on incoming traffic volume.
+* AWS exposes the load balancer via a **DNS name**, not static IP addresses.
+* Because the underlying IP addresses of the load balancer nodes can change or scale dynamically across Availability Zones, **you cannot hardcode or whitelist static CIDR IP ranges** for the load balancer in the backend EC2 Security Group.
+
+---
+
+### B. The Solution: Security Group Chaining (Referencing Security Group by ID)
+
+AWS allows referencing one Security Group as the **Source** within another Security Group’s inbound rules.
+
+Instead of allowing traffic from an IP address or CIDR block, you configure the backend Security Group to allow inbound traffic **exclusively from the Load Balancer's Security Group ID** (`sg-xxxxxxxx`).
+
+```
+[ Internet / Clients ]
+       │
+       │ Traffic on Port 80 / 443
+       ▼
+┌──────────────────────────────────────────────┐
+│        Elastic Load Balancer (ALB)           │
+│                                              │
+│  Security Group: sg-loadbalancer (LB-SG)     │
+│  • Inbound: Port 80/443 from 0.0.0.0/0       │
+└──────────────────────┬───────────────────────┘
+                       │
+                       │ Traffic routed internally (e.g., Port 80)
+                       ▼
+┌──────────────────────────────────────────────┐
+│          Backend EC2 Instances               │
+│                                              │
+│  Security Group: sg-application (App-SG)     │
+│  • Inbound: Port 80 from sg-loadbalancer     │
+│             (Direct Internet traffic BLOCKED)│
+└──────────────────────────────────────────────┘
+
+```
+
+---
+
+### C. Concrete Rule Configuration
+
+#### 1. Load Balancer Security Group (`sg-loadbalancer` / `LB-SG`)
+
+Must accept public traffic from internet clients.
+
+| Type | Protocol | Port Range | Source | Description |
+| --- | --- | --- | --- | --- |
+| **HTTP** | TCP | `80` | `0.0.0.0/0` *(and `::/0` for IPv6)* | Allow inbound HTTP traffic from anywhere |
+| **HTTPS** | TCP | `443` | `0.0.0.0/0` *(and `::/0` for IPv6)* | Allow inbound HTTPS traffic from anywhere |
+
+*Outbound rule:* By default, allows all outbound traffic (`0.0.0.0/0`) to route requests to backend target instances.
+
+---
+
+#### 2. Backend Application Security Group (`sg-application` / `App-SG`)
+
+Must strictly restrict ingress to traffic originating from the load balancer.
+
+| Type | Protocol | Port Range | Source | Description |
+| --- | --- | --- | --- | --- |
+| **HTTP** | TCP | `80` *(or app port)* | **`sg-loadbalancer`** | Allow traffic **only** from the Load Balancer |
+
+---
+
+### D. Architectural & Security Benefits
+
+1. **Enforces Strict Network Isolation**:
+* Users attempting to bypass the load balancer (by discovering the EC2 instance's IP address directly) will be denied connection at the Security Group firewall layer.
+* Ensures all incoming traffic must pass through the load balancer's inspection rules, SSL/TLS termination, and attached AWS WAF rules.
+
+
+2. **Zero Maintenance During Scaling**:
+* When AWS adds, scales, or changes the underlying ENIs and IP addresses of the ALB across Availability Zones, no rule modifications are necessary.
+
+
+3. **Works for Both Public & Private Tiers**:
+* This same pattern applies to multi-tier web architectures (e.g., Public ALB $\rightarrow$ Web Tier EC2 $\rightarrow$ Internal ALB $\rightarrow$ App Tier EC2), chaining security groups across each boundary layer.
+
+
+
+---
+
+### E. Exam Essentials Checklist
+
+* **Exam Trap**: A scenario asks how to allow an EC2 web server to accept traffic only from an ALB.
+* ❌ *Incorrect*: Place the ALB IP addresses into the EC2 Security Group inbound rule (ALB IPs are dynamic).
+* ❌ *Incorrect*: Open port 80 to `0.0.0.0/0` on EC2 and rely solely on network routing.
+* ❌ *Incorrect*: Use an Elastic IP on the ALB (standard ALBs do not support assigning Elastic IPs directly).
+* **Correct**: Set the source of the EC2 instance's inbound security group rule to the **Security Group ID of the Load Balancer**.
